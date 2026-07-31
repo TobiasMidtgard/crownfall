@@ -218,6 +218,76 @@ describe('GameSession', () => {
     session.dispose();
   });
 
+  it('begin() is idempotent: StrictMode double-effects start the engine ONCE', async () => {
+    const session = new GameSession(raceDef(), [{ name: 'Human', isAI: false }], 3);
+    const start = vi.spyOn(session.engine, 'start');
+    session.begin();
+    session.begin();
+    await realTick();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(session.snapshot.started).toBe(true);
+    session.dispose();
+  });
+
+  it('a rejecting start() surfaces as fatalError and the session goes quiet', async () => {
+    const session = new GameSession(raceDef(), [{ name: 'Human', isAI: false }], 3);
+    vi.spyOn(session.engine, 'start').mockRejectedValue(new Error('unplayable def'));
+    session.begin();
+    await realTick();
+    expect(session.snapshot.fatalError).toBe('unplayable def');
+    expect(session.snapshot.busy).toBe(false);
+    expect(session.snapshot.started).toBe(false);
+    expect(session.snapshot.moves).toEqual([]);
+    session.dispose();
+  });
+
+  it('dispose() freezes the snapshot: later taps and answers are no-ops', async () => {
+    const chooseOption: Block = {
+      kind: 'choose',
+      who: null,
+      choice: { kind: 'option', prompt: 'Pick one', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
+    };
+    const def = makeDef({
+      variables: [vdef('picked', 'global', 'string', '')],
+      setup: [chooseOption, sv('picked', bnd('$choice'))],
+    });
+    const session = new GameSession(def, [{ name: 'Human', isAI: false }], 1);
+    session.begin();
+    await realTick();
+    const reqId = session.snapshot.choice!.id;
+
+    session.dispose();
+    const frozen = session.snapshot;
+    session.answerChoice(reqId, 'a');
+    await session.performHumanMove({ actionId: 'idle' });
+    await realTick();
+    expect(session.snapshot).toBe(frozen); // the exact same object — no patches
+    expect(session.snapshot.state.globalVars['picked']).toBe('');
+  });
+
+  it("AI 'cards' answers pick min + floor(random·span) cards from the pool", async () => {
+    vi.useFakeTimers();
+    const rand = vi.spyOn(Math, 'random').mockReturnValue(0); // count = min, first cards
+    const def = makeDef({
+      zones: [zone('pool'), zone('out')],
+      cards: [cdef('c1'), cdef('c2'), cdef('c3')],
+      decks: [customDeck('d', 'pool', ['c1', 'c2', 'c3'])],
+      setup: [{
+        kind: 'chooseCards', who: null, from: zr('pool'), filter: null,
+        min: num(1), max: num(3), prompt: 'Pick', revealed: true,
+        body: [mv(zr('pool'), zr('out'), selSpec(bnd('$card')))],
+      }],
+    });
+    const session = new GameSession(def, [{ name: 'Bot', isAI: true }], 9);
+    session.begin();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(session.snapshot.started).toBe(true);
+    expect(session.snapshot.choice).toBeNull(); // auto-answered, never surfaced
+    expect(session.snapshot.state.zones['out'].cardIds).toHaveLength(1); // min of 1..3
+    rand.mockRestore();
+    session.dispose();
+  });
+
   it("round-trips a multi-select 'cards' choice through the snapshot", async () => {
     const def = makeDef({
       zones: [zone('pool'), zone('out')],

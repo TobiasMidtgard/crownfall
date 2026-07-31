@@ -1,17 +1,23 @@
 /**
  * Bottom sheets: blocking choice prompts from the engine (card / option /
- * player / yes-no / multi-select cards / pile) and the action picker shown
- * when several actions apply to the same tapped card or zone.
+ * player / yes-no / multi-select cards / arrange / pile) and the action picker
+ * shown when several actions apply to the same tapped card or zone.
  *
  * `revealed` choices show candidates face up to the answering human
  * regardless of normal zone visibility (deck searches).
+ *
+ * A request's `tone` colours the sheet's selection chrome (danger = trashing,
+ * warn = discarding, good = gaining) so two back-to-back prompts over the same
+ * cards never read alike. Presentation only — the engine ignores it.
  *
  * Every candidate button carries `data-choice-digit` (DOM order, 1-based,
  * "0" = the tenth) — the runner's keyboard system bridges number keys to a
  * click on the matching button. Items past the tenth have no digit.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ChoiceAnswer, ChoiceRequest, GameDef, GameState, Id, Move } from '../shared/types';
+import type {
+  ChoiceAnswer, ChoiceRequest, ChoiceTone, GameDef, GameState, Id, Move,
+} from '../shared/types';
 import { isCardVisibleTo } from '../engine';
 import { CardView } from '../components/CardView';
 import { templateOf } from './layout';
@@ -20,6 +26,11 @@ import { templateOf } from './layout';
 function choiceDigit(i: number): string | undefined {
   if (i < 9) return String(i + 1);
   return i === 9 ? '0' : undefined;
+}
+
+/** Tone → the class that colours a sheet's selection chrome. */
+function toneClass(tone: ChoiceTone | undefined): string {
+  return tone === undefined || tone === 'neutral' ? '' : ` rn-tone-${tone}`;
 }
 
 function SheetBase({ who, title, onClose, children }: {
@@ -176,6 +187,9 @@ export function ChoiceSheet({ def, state, choice, accent, onAnswer }: {
         // Keyed by request id so back-to-back multi-selects never share state.
         <CardsPicker key={choice.id} def={def} state={state} choice={choice} accent={accent} onAnswer={onAnswer} />
       )}
+      {choice.kind === 'order' && (
+        <OrderPicker key={choice.id} def={def} state={state} choice={choice} accent={accent} onAnswer={onAnswer} />
+      )}
     </SheetBase>
   );
 }
@@ -206,7 +220,7 @@ function CardsPicker({ def, state, choice, accent, onAnswer }: {
       <div className="rn-msel-req" aria-live="polite">
         Pick {need} card{choice.max === 1 ? '' : 's'} · <b>{picked.length}</b> selected
       </div>
-      <div className="rn-sheet-cards">
+      <div className={`rn-sheet-cards${toneClass(choice.tone)}`}>
         {choice.cardIds.map((id, i) => {
           const card = state.cards[id];
           if (!card) return null;
@@ -228,6 +242,7 @@ function CardsPicker({ def, state, choice, accent, onAnswer }: {
                 width={88}
                 accent={accent}
               />
+              <span className="rn-msel-tick" aria-hidden="true">{idx >= 0 ? '✓' : ''}</span>
               {idx >= 0 && <span className="rn-msel-count">{idx + 1}</span>}
             </button>
           );
@@ -239,6 +254,126 @@ function CardsPicker({ def, state, choice, accent, onAnswer }: {
         onClick={() => onAnswer(JSON.stringify(picked))}
       >
         Confirm{picked.length > 0 ? ` (${picked.length})` : ''}
+      </button>
+    </>
+  );
+}
+
+/**
+ * Arrangement ('order') body: every candidate, in a row the player reorders —
+ * drag a card and the row rearranges live around it, or use the ◀ ▶ buttons
+ * (the keyboard/assistive path — dragging is never the only way). Position 1
+ * is whichever end the engine fills first, named from the request's
+ * `toPosition` because "first" means nothing without it.
+ */
+function OrderPicker({ def, state, choice, accent, onAnswer }: {
+  def: GameDef;
+  state: GameState;
+  choice: Extract<ChoiceRequest, { kind: 'order' }>;
+  accent: string;
+  onAnswer: (a: ChoiceAnswer) => void;
+}) {
+  const [order, setOrder] = useState<Id[]>(() => [...choice.cardIds]);
+  const [dragging, setDragging] = useState<Id | null>(null);
+
+  /** Move `id` to index `to`, closing the gap it leaves behind. */
+  const moveTo = (id: Id, to: number) => setOrder((prev) => {
+    const from = prev.indexOf(id);
+    if (from === -1) return prev;
+    const clamped = Math.max(0, Math.min(prev.length - 1, to));
+    if (clamped === from) return prev;
+    const next = [...prev];
+    next.splice(from, 1);
+    next.splice(clamped, 0, id);
+    return next;
+  });
+
+  // Pointer-based drag rather than HTML5 drag-and-drop: the table is played on
+  // phones, where dragstart never fires. The card follows the finger and the
+  // row reorders live as it passes a neighbour. The ◀ ▶ buttons remain the
+  // equivalent path for keyboard and assistive tech.
+  const onDragMove = (e: React.PointerEvent) => {
+    if (dragging === null) return;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const slot = under?.closest<HTMLElement>('[data-ord-idx]');
+    if (!slot) return;
+    const to = Number(slot.dataset.ordIdx);
+    if (Number.isFinite(to)) moveTo(dragging, to);
+  };
+
+  return (
+    <>
+      <div className="rn-ord-req">
+        Drag to arrange · <b>1</b> ends up {choice.toPosition === 'top' ? 'on top' : 'at the bottom'}
+      </div>
+      <div className={`rn-sheet-cards rn-ord-row${toneClass(choice.tone)}`} role="list">
+        {order.map((id, i) => {
+          const card = state.cards[id];
+          if (!card) return null;
+          const faceUp = choice.revealed === true || isCardVisibleTo(def, state, id, choice.playerId);
+          const label = faceUp ? card.name : 'face-down card';
+          return (
+            <div
+              key={id}
+              role="listitem"
+              data-ord-idx={i}
+              className={`rn-ordcard${dragging === id ? ' rn-ord-dragging' : ''}`}
+              onPointerDown={(e) => {
+                // Let the nudge buttons take their own taps.
+                if ((e.target as HTMLElement).closest('button')) return;
+                setDragging(id);
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={onDragMove}
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+                setDragging(null);
+              }}
+              onPointerCancel={() => setDragging(null)}
+            >
+              <span className="rn-ord-pos" aria-hidden="true">{i + 1}</span>
+              <CardView
+                card={{ name: card.name, templateId: card.templateId, fields: card.fields, faceUp }}
+                template={templateOf(def, card)}
+                width={88}
+                accent={accent}
+              />
+              <div className="rn-ord-nudge">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={i === 0}
+                  aria-label={`Move ${label} earlier (currently position ${i + 1} of ${order.length})`}
+                  onClick={() => moveTo(id, i - 1)}
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={i === order.length - 1}
+                  aria-label={`Move ${label} later (currently position ${i + 1} of ${order.length})`}
+                  onClick={() => moveTo(id, i + 1)}
+                >
+                  ▶
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="rn-sheet-live" aria-live="polite">
+        {order.map((id, i) => {
+          const card = state.cards[id];
+          const faceUp = card !== undefined
+            && (choice.revealed === true || isCardVisibleTo(def, state, id, choice.playerId));
+          return `${i + 1}. ${faceUp ? card.name : 'face-down card'}`;
+        }).join(' · ')}
+      </div>
+      <button className="btn btn-primary" onClick={() => onAnswer(JSON.stringify(order))}>
+        Confirm order
       </button>
     </>
   );

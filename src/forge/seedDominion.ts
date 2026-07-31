@@ -23,7 +23,7 @@ import { getGameById, saveGame } from '../state/store';
 import { buildDominionDef } from './dominionGame';
 
 export const DOMINION_GAME_ID = 'dominion-crownfall';
-export const SEED_VERSION = 27; // v27: Nocturne complete — Night phase, Boons/Hexes, Heirlooms, Spirits (33 cards)
+export const SEED_VERSION = 28; // v28: Sentry arranges its put-back (orderCards); toned trash/discard prompts
 
 const STAMP_KEY = 'crownfall.seed.dominion';
 const TOMBSTONE_KEY = 'crownfall.seed.dominion.deleted';

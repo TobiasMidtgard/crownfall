@@ -22,4 +22,13 @@ describe('ScreenRenderer stylesheet ownership', () => {
       fileURLToPath(new URL('./ScreenRenderer.tsx', import.meta.url)), 'utf8');
     expect(src).toMatch(/import '\.\/runner\.css';/);
   });
+
+  // Same reasoning, second offender: the editor's Lobby panel mounts the real
+  // SetupScreen, so its .rn-setup-*/.rn-kgrid markup now renders outside the
+  // play chunk too.
+  it('SetupScreen imports runner.css — the editor Lobby mounts it off-route', () => {
+    const src = readFileSync(
+      fileURLToPath(new URL('./SetupScreen.tsx', import.meta.url)), 'utf8');
+    expect(src).toMatch(/import '\.\/runner\.css';/);
+  });
 });

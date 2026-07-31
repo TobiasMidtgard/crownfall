@@ -1565,6 +1565,89 @@ button.rn-ptile:hover { translate: 0 -3px; }
 .rn-msel-req { font-size: 0.85rem; color: var(--muted); }
 .rn-sheet-cards .rn-mselbtn { margin: 4px 2px; }
 
+/* Selected tick: a second, shape-based cue so selection never rides on colour
+   alone (the ring and the badge are both colour). */
+.rn-msel-tick {
+  position: absolute;
+  left: -6px;
+  top: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #07221e;
+  background: transparent;
+}
+.rn-msel-on .rn-msel-tick { background: var(--accent-2); box-shadow: var(--shadow-1); }
+
+/* ---------- choice tone ----------
+   What the prompt DOES, as colour: trashing reads red, discarding amber,
+   gaining green. Scoped to the sheet's card row, so the same cards asked
+   about twice in a row (Sentry: trash, then discard) never look alike. */
+.rn-tone-danger { --accent-2: #e4573d; }
+.rn-tone-warn { --accent-2: #d8a13a; }
+.rn-tone-good { --accent-2: #4bb07a; }
+
+/* ---------- arrangement ('order') sheet ---------- */
+
+.rn-ord-req { font-size: 0.85rem; color: var(--muted); }
+.rn-ord-row { align-items: flex-start; }
+.rn-ordcard {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 2px 4px;
+  padding: 4px;
+  border-radius: 10px;
+  cursor: grab;
+  background: transparent;
+  /* The card follows the finger; the browser must not pan the row instead. */
+  touch-action: none;
+  transition: background 120ms ease, transform 120ms ease;
+}
+.rn-ordcard:hover { background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+.rn-ord-dragging { opacity: 0.5; cursor: grabbing; }
+.rn-ord-pos {
+  position: absolute;
+  top: -8px;
+  left: -4px;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-2);
+  color: #07221e;
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-1);
+  z-index: 1;
+}
+.rn-ord-nudge { display: flex; gap: 4px; }
+.rn-ord-nudge .btn { min-width: 34px; padding: 2px 6px; line-height: 1.4; }
+
+/* The arrangement read back for screen readers; the row itself is visual. */
+.rn-sheet-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rn-ordcard { transition: none; }
+}
+
 /* ---------- desktop ---------- */
 
 @media (min-width: 880px) {

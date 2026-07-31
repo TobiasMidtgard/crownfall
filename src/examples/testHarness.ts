@@ -46,6 +46,13 @@ export function randomChoiceProvider(rand: () => number): ChoiceProvider {
           }
           return Promise.resolve(JSON.stringify(picked));
         }
+        case 'order': {
+          // A random arrangement — every candidate exactly once.
+          const pool = [...req.cardIds];
+          const out: string[] = [];
+          while (pool.length > 0) out.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
+          return Promise.resolve(JSON.stringify(out));
+        }
       }
     },
   };

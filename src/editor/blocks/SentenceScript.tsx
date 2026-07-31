@@ -41,6 +41,7 @@ const SLOT_WORDS: Partial<Record<Block['kind'], Record<string, string>>> = {
   repeatWhile: { cond: '' },
   forEachCard: { filter: 'where' },
   chooseCards: { who: 'who', filter: 'where', min: 'min', max: 'max' },
+  orderCards: { who: 'who', filter: 'where' },
   choosePile: { who: 'who', filter: 'where' },
   discardTo: { who: 'who', keep: 'keep' },
   choose: { who: 'who' },

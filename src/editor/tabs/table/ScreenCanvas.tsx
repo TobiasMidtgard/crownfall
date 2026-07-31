@@ -18,6 +18,10 @@
  *     the whole surface (its chrome as the backdrop) and its CHILDREN are
  *     edited with 1%-of-its-box snapping — super fine detail. A breadcrumb
  *     above the canvas walks back out (Screen › … ; Esc pops one level).
+ *     Focus ISOLATES rather than zooms: the live preview renders the focused
+ *     element alone (hoisted to its absolute rect), so nothing that merely
+ *     overlaps its box bleeds in, and its own visible/showForSelector gates
+ *     are ignored so hidden or unselected-tab elements are still editable.
  *
  * Elements preview representatively: zone slot grids honor the REAL layout
  * kind + cardScale/padding/gap/rows/columns (same geometry helpers as the
@@ -50,7 +54,9 @@ import {
   varTextValue, writeSelection,
 } from '../../../runner/layout';
 import { elementCollapsed } from '../../../runner/keyboard';
-import { activeScreenVariant, resolveElementAppearance } from '../../../runner/layoutGeometry';
+import {
+  activeScreenVariant, resolveElementAppearance, type ActiveScreen,
+} from '../../../runner/layoutGeometry';
 import {
   DEFAULT_PREVIEW_CONTEXT, SAMPLE_VIEWER_ID, buildSampleState, deriveContextState,
   sampleSignature, type PreviewContext,
@@ -309,8 +315,8 @@ export function ScreenCanvas({
       unitW = SCREEN_W * (100 / Math.max(0.01, focusAbs.w));
     }
   }
-  // Focus mode + live preview: the real ScreenRenderer paints the WHOLE screen,
-  // sized so the focused element's sub-rect exactly fills the focus frame (the
+  // Focus mode + live preview: the real ScreenRenderer paints a screen sized so
+  // the focused element's sub-rect exactly fills the focus frame (the
   // .tt-screen is the element). unitW is the full screen's width in this space;
   // fullH its height; the negative offsets slide the element's corner to the
   // frame origin. The child overlay boxes (% of the frame) then land on the
@@ -323,6 +329,26 @@ export function ScreenCanvas({
         top: -(focusAbs.y / 100) * ((screenH * 100) / Math.max(0.01, focusAbs.h)),
       }
     : null;
+  // ...and that screen holds the focused element ALONE, hoisted to its absolute
+  // rect (its children stay relative to it, so the magnified interior is
+  // untouched). Focus is an editor for ONE element, not a zoom: neighbours and
+  // ancestor chrome that merely overlap its box no longer bleed into the frame.
+  // Its own gates are stripped too — a conditionally-hidden element, or one
+  // behind an unselected selector, still renders while you are editing it,
+  // which is what made focus look broken on those elements before.
+  const fx = focusAbs?.x ?? 0, fy = focusAbs?.y ?? 0;
+  const fw = focusAbs?.w ?? 0, fh = focusAbs?.h ?? 0;
+  const focusScreen = useMemo<ActiveScreen | null>(() => {
+    if (!focusEl) return null;
+    const solo: ScreenElement = {
+      ...focusEl,
+      rect: { x: fx, y: fy, w: fw, h: fh },
+      visible: null,
+      showForSelector: undefined,
+      collapsible: null,
+    };
+    return { ...activeScreen, elements: [solo] };
+  }, [activeScreen, focusEl, fx, fy, fw, fh]);
   const scrollPage = !focusEl && isMobile && layout.mobile?.scroll === true && screenH > frameH + 1;
 
   const index = useMemo(() => indexElements(elements), [elements]);
@@ -1388,9 +1414,9 @@ export function ScreenCanvas({
             }}
           >
             {previewMode && pvState !== null && (
-              focusPvFull ? (
-                // Focus mode: the real render is the whole screen, sized + offset
-                // so the focused element fills the frame, clipped to it.
+              focusPvFull && focusScreen ? (
+                // Focus mode: the focused element ALONE, sized + offset so it
+                // fills the frame, clipped to it.
                 <div className="tt-preview-focusclip" aria-hidden="true">
                   <div
                     className="tt-preview-focuswrap"
@@ -1399,7 +1425,7 @@ export function ScreenCanvas({
                       left: focusPvFull.left, top: focusPvFull.top,
                     }}
                   >
-                    <PreviewStage def={def} sample={pvState} screen={activeScreen} />
+                    <PreviewStage def={def} sample={pvState} screen={focusScreen} />
                   </div>
                 </div>
               ) : (
@@ -1715,6 +1741,7 @@ function ShortcutsPopover({ onClose }: { onClose: () => void }) {
           {row('Ctrl+C / X / V', 'Copy / cut / paste — works across variants')}
           {row('Ctrl+D', 'Duplicate in place')}
           {row('Ctrl+G · Ctrl+Shift+G', 'Group · ungroup')}
+          {row('Enter', 'Focus the selected element (any kind)')}
           {row('Esc', 'Clear selection, then back out of focus')}
         </div>
       </div>

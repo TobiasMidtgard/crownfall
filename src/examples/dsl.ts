@@ -4,7 +4,7 @@
  * src/shared/types, so the resulting GameDefs are plain JSON documents.
  */
 import type {
-  ActionDef, ActionTarget, Block, CardSelector, CompareOp, Expr, Id, MathOp, ZoneRef,
+  ActionDef, ActionTarget, Block, CardSelector, ChoiceTone, CompareOp, Expr, Id, MathOp, ZoneRef,
 } from '../shared/types';
 
 // --- expressions -------------------------------------------------------------
@@ -127,6 +127,8 @@ export const chooseCardsBlock = (opts: {
   max: Expr;
   prompt: string;
   revealed?: boolean;
+  /** Colours the sheet's selection chrome (see ChoiceTone). */
+  tone?: ChoiceTone;
   body: Block[];
 }): Block => ({
   kind: 'chooseCards',
@@ -137,7 +139,38 @@ export const chooseCardsBlock = (opts: {
   max: opts.max,
   prompt: opts.prompt,
   revealed: opts.revealed ?? false,
+  ...(opts.tone !== undefined ? { tone: opts.tone } : {}),
   body: opts.body,
+});
+
+/**
+ * "Put them back in any order": `who` arranges `from`'s cards, then they move
+ * to `to` — the card placed first ends up closest to `toPosition`. Fewer than
+ * two cards resolve with no prompt.
+ */
+export const orderCardsBlock = (opts: {
+  who?: Expr | null;
+  from: ZoneRef;
+  filter?: Expr | null;
+  to: ZoneRef;
+  toPosition?: 'top' | 'bottom';
+  faceUp?: boolean | null;
+  tag?: string | null;
+  prompt: string;
+  revealed?: boolean;
+  tone?: ChoiceTone;
+}): Block => ({
+  kind: 'orderCards',
+  who: opts.who ?? null,
+  from: opts.from,
+  filter: opts.filter ?? null,
+  to: opts.to,
+  toPosition: opts.toPosition ?? 'top',
+  faceUp: opts.faceUp ?? null,
+  ...(opts.tag !== undefined ? { tag: opts.tag } : {}),
+  prompt: opts.prompt,
+  revealed: opts.revealed ?? false,
+  ...(opts.tone !== undefined ? { tone: opts.tone } : {}),
 });
 
 /** `who` keeps `keep` cards in `from`, discarding the rest (their choice) into `to`. */

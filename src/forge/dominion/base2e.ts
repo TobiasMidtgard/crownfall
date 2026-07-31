@@ -15,7 +15,8 @@ import type { Block, Expr, TriggerDef, ZoneRef } from '../../shared/types';
 import {
   ALL, add, allOf, announce, bestCard, bnd, changeVar, chooseCard, chooseCardsBlock,
   countCards, discardDownTo, eq, forEachOpponent, forEachPlayer, getVar, gt, iff, lt,
-  move, not, num, setVar, shuffle, specific, sub, topCard, topN, zone, zoneCount,
+  move, not, num, orderCardsBlock, setVar, shuffle, specific, sub, topCard, topN, zone,
+  zoneCount,
 } from '../../examples/dsl';
 import type { CardKit, ExpansionModule } from './kit';
 
@@ -304,8 +305,10 @@ export const base2e: ExpansionModule = {
           ]),
         ]),
 
-      // DEVIATION (documented): "put the rest back on top in any order" —
-      // the rest go back in a fixed order (no reorder choice primitive).
+      // The two look-at prompts are colour-toned so the player can tell them
+      // apart at a glance (they ask about the SAME two cards back to back):
+      // trashing reads danger, discarding reads warn. The leftovers then go
+      // back through orderCards — the player arranges them, as printed.
       kit.cardDef(IDS['Sentry'], 'Sentry', 5, 0, 0,
         '+1 Card. +1 Action. Look at the top 2 cards of your deck. Trash and/or discard '
         + 'any number of them. Put the rest back on top in any order.', [
@@ -317,6 +320,7 @@ export const base2e: ExpansionModule = {
             iff(gt(zoneCount(zone(LOOK)), num(0)), [
               chooseCardsBlock({
                 who: OWNER, from: zone(LOOK), min: num(0), max: num(2), revealed: true,
+                tone: 'danger',
                 prompt: 'Sentry: trash any number of the top 2 cards of your deck',
                 body: [
                   announce(OWNER, ' trashes ', CARD, '.'),
@@ -327,6 +331,7 @@ export const base2e: ExpansionModule = {
             iff(gt(zoneCount(zone(LOOK)), num(0)), [
               chooseCardsBlock({
                 who: OWNER, from: zone(LOOK), min: num(0), max: num(2), revealed: true,
+                tone: 'warn',
                 prompt: 'Sentry: discard any number of the rest',
                 body: [
                   announce(OWNER, ' discards ', CARD, '.'),
@@ -334,9 +339,11 @@ export const base2e: ExpansionModule = {
                 ],
               }),
             ]),
-            iff(gt(zoneCount(zone(LOOK)), num(0)), [
-              move(ALL, zone(LOOK), zone(DECK, OWNER), { toPosition: 'top', faceUp: false }),
-            ]),
+            orderCardsBlock({
+              who: OWNER, from: zone(LOOK), to: zone(DECK, OWNER),
+              toPosition: 'top', faceUp: false, revealed: true,
+              prompt: 'Sentry: put the rest back on top in any order',
+            }),
           ]),
         ]),
 

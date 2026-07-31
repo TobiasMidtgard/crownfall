@@ -259,6 +259,27 @@ function parseCardsAnswer(req: Extract<ChoiceRequest, { kind: 'cards' }>, a: Cho
   return parsed;
 }
 
+/**
+ * An 'order' answer: a permutation of the request's candidates — every id
+ * exactly once, nothing else. Anything else is rejected so the caller can
+ * fall back to the zone's own order rather than dropping or duplicating cards.
+ */
+function parseOrderAnswer(req: Extract<ChoiceRequest, { kind: 'order' }>, a: ChoiceAnswer): Id[] | null {
+  if (typeof a !== 'string') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(a);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || !parsed.every((x): x is string => typeof x === 'string')) return null;
+  if (parsed.length !== req.cardIds.length) return null;
+  const unique = new Set(parsed);
+  if (unique.size !== parsed.length) return null;
+  if (!req.cardIds.every((cid) => unique.has(cid))) return null;
+  return parsed;
+}
+
 function validAnswer(req: ChoiceRequest, a: ChoiceAnswer): boolean {
   switch (req.kind) {
     case 'card': return (a === null && req.optional) || (typeof a === 'string' && req.cardIds.includes(a));
@@ -266,6 +287,7 @@ function validAnswer(req: ChoiceRequest, a: ChoiceAnswer): boolean {
     case 'player': return typeof a === 'string' && req.playerIds.includes(a);
     case 'yesNo': return typeof a === 'boolean';
     case 'cards': return parseCardsAnswer(req, a) !== null;
+    case 'order': return parseOrderAnswer(req, a) !== null;
     case 'pile': return (a === null && req.optional) || (typeof a === 'string' && req.cardIds.includes(a));
   }
 }
@@ -277,6 +299,7 @@ function fallbackAnswer(req: ChoiceRequest): ChoiceAnswer {
     case 'player': return req.playerIds[0];
     case 'yesNo': return true;
     case 'cards': return JSON.stringify(req.cardIds.slice(0, req.min));
+    case 'order': return JSON.stringify(req.cardIds);
     case 'pile': return req.cardIds[0];
   }
 }
@@ -300,6 +323,9 @@ function forcedAnswer(req: ChoiceRequest): ChoiceAnswer | undefined {
     case 'cards': return req.min === req.max && req.max === req.cardIds.length
       ? JSON.stringify(req.cardIds)
       : undefined;
+    // One card has exactly one arrangement; callers skip the ask entirely, so
+    // this only guards a request built directly.
+    case 'order': return req.cardIds.length <= 1 ? JSON.stringify(req.cardIds) : undefined;
     case 'pile': return !req.optional && req.cardIds.length === 1 ? req.cardIds[0] : undefined;
   }
 }
@@ -627,6 +653,7 @@ async function execBlock(ctx: ExecCtx, b: Block): Promise<void> {
       const req: ChoiceRequest = {
         id: ++core.choiceSeq, playerId: askerId, kind: 'cards',
         prompt: b.prompt, cardIds: candidates, min, max, revealed: b.revealed === true,
+        ...(b.tone !== undefined ? { tone: b.tone } : {}),
       };
       const answer = await askChoice(core, req);
       const picked = parseCardsAnswer(req, answer) ?? [];
@@ -637,6 +664,32 @@ async function execBlock(ctx: ExecCtx, b: Block): Promise<void> {
         } finally {
           ctx.frames.pop();
         }
+      }
+      return;
+    }
+    case 'orderCards': {
+      const askerId = resolveAsker(ctx, b.who);
+      const candidates = filterCandidates(ctx, b.from, b.filter);
+      if (candidates.length === 0) return;
+      const fromInst = resolveZoneInst(e, b.from);
+      const toInst = resolveZoneInst(e, b.to);
+      if (!fromInst || !toInst) return;
+      let ordered: Id[] = candidates;
+      if (candidates.length > 1) {
+        const req: ChoiceRequest = {
+          id: ++core.choiceSeq, playerId: askerId, kind: 'order',
+          prompt: b.prompt, cardIds: candidates, toPosition: b.toPosition,
+          revealed: b.revealed === true,
+          ...(b.tone !== undefined ? { tone: b.tone } : {}),
+        };
+        const answer = await askChoice(core, req);
+        ordered = parseOrderAnswer(req, answer) ?? candidates;
+      }
+      // The chooser's FIRST card ends up closest to `toPosition`. Cards move one
+      // at a time and each lands AT that end, displacing the previous one, so
+      // whichever end we fill the arrangement is laid down back-to-front.
+      for (const cid of [...ordered].reverse()) {
+        performMove(core, fromInst, toInst, [cid], b.toPosition, b.faceUp, b.tag ?? null);
       }
       return;
     }

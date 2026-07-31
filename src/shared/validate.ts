@@ -73,6 +73,7 @@ export function validateGameDef(def: GameDef): ValidationIssue[] {
     const scanTags = (blocks: Block[]) => {
       for (const b of blocks) {
         if (b.kind === 'moveCards' && b.tag != null) emittedTags.add(b.tag);
+        if (b.kind === 'orderCards' && b.tag != null) emittedTags.add(b.tag);
         if (b.kind === 'draw') emittedTags.add(b.tag ?? 'draw');
         if (b.kind === 'triggerAbilities') emittedTags.add('play');
         if (b.kind === 'if') { scanTags(b.then); scanTags(b.else); }
@@ -555,6 +556,12 @@ export function validateGameDef(def: GameDef): ValidationIssue[] {
         walkExpr(b.min, where);
         walkExpr(b.max, where);
         walkBlocks(b.body, where);
+        break;
+      case 'orderCards':
+        if (b.who) walkExpr(b.who, where);
+        checkZoneRef(b.from, where);
+        checkZoneRef(b.to, where);
+        if (b.filter) walkExpr(b.filter, where);
         break;
       case 'choosePile':
         if (b.who) walkExpr(b.who, where);

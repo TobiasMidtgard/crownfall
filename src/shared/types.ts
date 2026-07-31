@@ -1008,7 +1008,16 @@ export type Block =
    * `body` runs once per picked card in pick order with $card bound.
    * `revealed` shows candidates' faces to the chooser (deck searches).
    */
-  | { kind: 'chooseCards'; who: Expr | null; from: ZoneRef; filter: Expr | null; min: Expr; max: Expr; prompt: string; revealed: boolean; body: Block[] }
+  | { kind: 'chooseCards'; who: Expr | null; from: ZoneRef; filter: Expr | null; min: Expr; max: Expr; prompt: string; revealed: boolean; tone?: ChoiceTone; body: Block[] }
+  /**
+   * Ordered put-back: `who` arranges the (filtered) cards of `from`, then the
+   * engine moves them to `to` in that arrangement — the card placed FIRST ends
+   * up closest to `toPosition` (first = topmost when putting cards on top).
+   * Fewer than two candidates resolve with no prompt; a refused or malformed
+   * answer falls back to the zone's own order, so the move always completes.
+   * The "put them back in any order" primitive.
+   */
+  | { kind: 'orderCards'; who: Expr | null; from: ZoneRef; filter: Expr | null; to: ZoneRef; toPosition: 'top' | 'bottom'; faceUp: boolean | null; tag?: string | null; prompt: string; revealed: boolean; tone?: ChoiceTone }
   /**
    * Discard down to a size: `who` (null = current player) keeps `keep` cards in
    * `from` and moves the rest to `to` (face up, tag 'discard'), CHOOSING which
@@ -1233,13 +1242,30 @@ export interface Move {
   cardId?: Id;
 }
 
+/**
+ * What a choice DOES, as a colour cue on the sheet — so a player reading two
+ * back-to-back prompts over the same cards ("trash any number", then "discard
+ * the rest") can tell them apart at a glance. Presentation only: the engine
+ * never branches on it.
+ */
+export const CHOICE_TONES = ['neutral', 'danger', 'warn', 'good'] as const;
+export type ChoiceTone = (typeof CHOICE_TONES)[number];
+
 export type ChoiceRequest =
-  | { id: number; playerId: Id; kind: 'card'; prompt: string; cardIds: Id[]; optional: boolean; revealed?: boolean }
+  | { id: number; playerId: Id; kind: 'card'; prompt: string; cardIds: Id[]; optional: boolean; revealed?: boolean; tone?: ChoiceTone }
   | { id: number; playerId: Id; kind: 'option'; prompt: string; options: { id: string; label: string }[] }
   | { id: number; playerId: Id; kind: 'player'; prompt: string; playerIds: Id[] }
   | { id: number; playerId: Id; kind: 'yesNo'; prompt: string }
   /** Multi-select: answer with a JSON array string of min..max distinct ids from cardIds. */
-  | { id: number; playerId: Id; kind: 'cards'; prompt: string; cardIds: Id[]; min: number; max: number; revealed?: boolean }
+  | { id: number; playerId: Id; kind: 'cards'; prompt: string; cardIds: Id[]; min: number; max: number; revealed?: boolean; tone?: ChoiceTone }
+  /**
+   * Arrangement: answer with a JSON array string holding EVERY id in cardIds
+   * exactly once, in the order the chooser wants them placed. Never forced
+   * (a single card is resolved by the caller before asking). `toPosition` is
+   * the destination end the FIRST arranged card lands at — the UI needs it to
+   * say which end "first" means.
+   */
+  | { id: number; playerId: Id; kind: 'order'; prompt: string; cardIds: Id[]; toPosition: 'top' | 'bottom'; revealed?: boolean; tone?: ChoiceTone }
   /**
    * Pile choice: cardIds[i] is pile i's representative (top copy), counts[i]
    * its size (for × N badges). Answer with a representative id, or null to

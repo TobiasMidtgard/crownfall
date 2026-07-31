@@ -122,6 +122,13 @@ function aiAnswer(req: ChoiceRequest): ChoiceAnswer {
       }
       return JSON.stringify(picked);
     }
+    case 'order': {
+      // Every candidate, shuffled — an arrangement must be a permutation.
+      const pool = [...req.cardIds];
+      const out: string[] = [];
+      while (pool.length > 0) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      return JSON.stringify(out);
+    }
   }
 }
 

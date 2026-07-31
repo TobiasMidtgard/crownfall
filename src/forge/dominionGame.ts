@@ -1551,6 +1551,38 @@ export interface KingdomCatalogEntry {
   expansion: string;
 }
 
+/**
+ * Canonical primary-type order for catalog listings — the printed frame order
+ * rather than the alphabet, so Actions lead and Curses trail. Names outside
+ * the list sort after it (alphabetically among themselves).
+ */
+const KIND_ORDER = ['Action', 'Night', 'Treasure', 'Victory', 'Curse'];
+
+/** The primary type of a display line: "Action – Attack" → "Action". */
+function primaryKind(kind: string): string {
+  return kind.split(' – ')[0] ?? '';
+}
+
+/**
+ * Catalog order: by category (primary type, canonical), then by cost inside
+ * each category, then the full type line and name as stable tiebreaks. Cards
+ * of one kind therefore read as a cost ladder — the order players scan for.
+ */
+export function compareCatalogEntries(
+  a: { name: string; cost: number; kind: string },
+  b: { name: string; cost: number; kind: string },
+): number {
+  const pa = primaryKind(a.kind);
+  const pb = primaryKind(b.kind);
+  const ra = KIND_ORDER.indexOf(pa) === -1 ? KIND_ORDER.length : KIND_ORDER.indexOf(pa);
+  const rb = KIND_ORDER.indexOf(pb) === -1 ? KIND_ORDER.length : KIND_ORDER.indexOf(pb);
+  return ra - rb
+    || pa.localeCompare(pb)
+    || a.cost - b.cost
+    || a.kind.localeCompare(b.kind)
+    || a.name.localeCompare(b.name);
+}
+
 export function kingdomCatalog(def: GameDef): KingdomCatalogEntry[] {
   return def.cards
     .filter((c) => !BASIC_NAME_SET.has(c.name) && !PROSPERITY_NAME_SET.has(c.name)
@@ -1562,7 +1594,7 @@ export function kingdomCatalog(def: GameDef): KingdomCatalogEntry[] {
       kind: String(c.fields[KIND_F] ?? ''),
       expansion: EXPANSION_OF[c.name] ?? 'Base',
     }))
-    .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+    .sort(compareCatalogEntries);
 }
 
 /**
@@ -2544,7 +2576,8 @@ export interface LandscapeCatalogEntry {
 export function landscapeCatalog(def: GameDef): LandscapeCatalogEntry[] {
   return LANDSCAPE_SPECS
     .filter((l) => def.cards.some((c) => c.name === l.name))
-    .map((l) => ({ ...l, expansion: EXPANSION_OF[l.name] ?? 'Base' }));
+    .map((l) => ({ ...l, expansion: EXPANSION_OF[l.name] ?? 'Base' }))
+    .sort(compareCatalogEntries);
 }
 
 /** One tagged setup block per chosen landscape: stock → the sideboard. */

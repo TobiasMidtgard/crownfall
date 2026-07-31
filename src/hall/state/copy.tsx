@@ -82,7 +82,7 @@ export function isEditMode(): boolean { return editing; }
 export function setEditMode(on: boolean) {
   editing = on;
   // crownfall.css keys the dashed edit chrome off body.editing
-  document.body.classList.toggle('editing', on);
+  if (typeof document !== 'undefined') document.body.classList.toggle('editing', on);
   editListeners.forEach((l) => l());
 }
 export function useEditMode(): boolean {

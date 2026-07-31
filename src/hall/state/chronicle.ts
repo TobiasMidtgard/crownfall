@@ -39,10 +39,15 @@ export function useChronicle(): ChronicleEntry[] {
   return useSyncExternalStore(subscribe, getEntries, getEntries);
 }
 
+/** Per-load disambiguator: entries.length pins at MAX_ENTRIES once the list
+ *  saturates, so two same-millisecond matches would collide (the ids are
+ *  React keys). A counter never repeats within a page load. */
+let matchCounter = 0;
+
 export function recordMatch(entry: Omit<ChronicleEntry, 'id' | 'when'>) {
   const full: ChronicleEntry = {
     ...entry,
-    id: `m_${Date.now().toString(36)}_${entries.length}`,
+    id: `m_${Date.now().toString(36)}_${(matchCounter++).toString(36)}`,
     when: new Date().toISOString(),
   };
   entries = [full, ...entries].slice(0, MAX_ENTRIES);

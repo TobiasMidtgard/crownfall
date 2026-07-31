@@ -5,6 +5,7 @@
 import type {
   ActionDef, CardDef, CardTemplate, GameDef, PhaseDef, TriggerDef, VariableDef, ZoneDef, DeckDef,
 } from './types';
+import { SCHEMA_VERSION } from './types';
 
 let counter = 0;
 /** Unique-enough id: readable prefix + base36 time + counter. */
@@ -24,8 +25,10 @@ export function newGameDef(name = 'Untitled Game'): GameDef {
     id: uid('zone'), name: 'Discard', owner: 'shared', visibility: 'topCard', layout: 'stack', area: 'center',
   };
   const mainPhase: PhaseDef = { id: uid('phase'), name: 'Main', onEnter: [], actionIds: [], mode: 'manual' };
+  // Born CURRENT: the version stamp and the migrate-seeded vocabulary lists
+  // are set here so migrateGameDef(newGameDef()) is an identity, not a fixup.
   return {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     meta: {
       id: uid('game'),
       name,
@@ -46,6 +49,9 @@ export function newGameDef(name = 'Untitled Game'): GameDef {
     actions: [],
     triggers: [],
     endConditions: [],
+    cardTypes: [],
+    cardTags: [],
+    filters: [],
   };
 }
 

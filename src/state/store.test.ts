@@ -6,6 +6,7 @@
  * import time — is pulled in. These tests share module state and run in order.
  */
 import { describe, expect, it } from 'vitest';
+import type { GameDef } from '../shared/types';
 import { deepClone, newGameDef } from '../shared/defaults';
 
 const mem = new Map<string, string>();
@@ -79,5 +80,43 @@ describe('import error branding', () => {
     expect(() => storage.parseImportedGame('{ nope')).toThrow('Not a valid Crownfall game file (not JSON).');
     expect(() => storage.parseImportedGame('{"schemaVersion":9}'))
       .toThrow('Not a valid Crownfall game file (missing or corrupted sections).');
+  });
+});
+
+const storedIds = () => (JSON.parse(mem.get(GAMES_KEY)!) as GameDef[]).map((g) => g.meta.id);
+
+describe('saveGame ordering', () => {
+  it('inserts NEW games at the front and replaces existing ones in place', () => {
+    const gamma = newGameDef('Gamma');
+    store.saveGame(gamma);
+    expect(storedIds()).toEqual([gamma.meta.id, alpha.meta.id]);
+
+    const renamed = deepClone(gamma);
+    renamed.meta = { ...renamed.meta, name: 'Gamma II' };
+    store.saveGame(renamed);
+    expect(storedIds()).toEqual([gamma.meta.id, alpha.meta.id]); // same slot
+    expect(store.getGameById(gamma.meta.id)?.meta.name).toBe('Gamma II');
+  });
+});
+
+describe('cloneGame', () => {
+  it('mints an editable copy with a fresh id, "(copy)" name, and builtIn off', () => {
+    const clone = store.cloneGame(alpha);
+    expect(clone.meta.id).not.toBe(alpha.meta.id);
+    expect(clone.meta.name).toBe('Alpha (copy)');
+    expect(clone.meta.builtIn).toBe(false);
+    expect(store.getGameById(clone.meta.id)).toBe(clone); // persisted, front of list
+    expect(storedIds()[0]).toBe(clone.meta.id);
+    expect(store.getGameById(alpha.meta.id)?.meta.name).toBe('Alpha'); // source untouched
+  });
+});
+
+describe('lookup', () => {
+  it('getGameById falls back to the built-in examples, and isBuiltIn knows them', async () => {
+    const { exampleGames } = await import('../examples');
+    const example = exampleGames[0];
+    expect(store.getGameById(example.meta.id)).toBe(example);
+    expect(store.isBuiltIn(example.meta.id)).toBe(true);
+    expect(store.isBuiltIn(alpha.meta.id)).toBe(false);
   });
 });

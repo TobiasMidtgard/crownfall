@@ -15,5 +15,13 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    coverage: {
+      // npm run test:coverage — occasional/CI use; the full suite plays whole
+      // games and takes minutes, so coverage is not a pre-commit gate.
+      provider: 'v8',
+      include: ['src/**'],
+      exclude: ['src/**/*.test.ts'],
+      reporter: ['text-summary', 'html'],
+    },
   },
 });

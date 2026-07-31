@@ -11,10 +11,12 @@ import { describe, expect, it } from 'vitest';
 import type { Block, Expr, GameDef } from '../../shared/types';
 import { deepClone } from '../../shared/defaults';
 import {
-  appendLoc, blockDataSlots, blockNodeId, describePin, duplicateBlockAt,
-  execNodeRows, exprKindOutType, exprNodeId, exprNodeRows, exprWeight,
-  getBlockAt, getExprAt, getNode, insertBlockAt, moveBlock, pinsCompatible,
-  projectGraph, removeBlock, setExprAt,
+  appendLoc, blockDataSlots, blockLanes, blockNodeId, consumerSlotOf,
+  defaultExprForSlot, describePin, duplicateBlockAt, execNodeRows,
+  exprKindOutType, exprNodeId, exprNodeRows, exprOutType, exprWeight,
+  getBlockAt, getExprAt, getLaneOf, getNode, insertBlockAt, isTypeCompatible,
+  laneBindings, mergeBindings, moveBlock, pinsCompatible, projectGraph,
+  removeBlock, setExprAt, updateBlockAt,
 } from './graphModel';
 
 function fixture(): GameDef {
@@ -408,5 +410,125 @@ describe('misc model helpers', () => {
   it('node id helpers are stable and path-derived', () => {
     expect(blockNodeId([1, 'body', 0])).toBe('b:1.body.0');
     expect(exprNodeId([0], ['cond', 'left'])).toBe('b:0/cond/left');
+  });
+});
+
+describe('updateBlockAt (the single write path for inline field edits)', () => {
+  it('replaces a top-level block immutably, sharing untouched siblings', () => {
+    const src = script();
+    const out = updateBlockAt(src, [2], { kind: 'endPhase' });
+    expect(out).not.toBe(src);
+    expect(out[2]).toEqual({ kind: 'endPhase' });
+    expect(src[2]).toEqual({ kind: 'endTurn' }); // input untouched
+    expect(out[0]).toBe(src[0]); // structural sharing
+    expect(out[1]).toBe(src[1]);
+  });
+
+  it('replaces a deeply nested block through its lane path', () => {
+    const src = script();
+    const target = getBlockAt(src, [1, 'body', 0])!;
+    if (target.kind !== 'chooseCards') throw new Error('expected the chooseCards block');
+    const out = updateBlockAt(src, [1, 'body', 0], { ...target, prompt: 'Pick better cards' });
+    const updated = getBlockAt(out, [1, 'body', 0])!;
+    expect(updated.kind === 'chooseCards' && updated.prompt).toBe('Pick better cards');
+    // The inner lane is intact, and the source tree is untouched.
+    expect(getBlockAt(out, [1, 'body', 0, 'body', 0])).toEqual({ kind: 'endPhase' });
+    const original = getBlockAt(src, [1, 'body', 0])!;
+    expect(original.kind === 'chooseCards' && original.prompt).toBe('Pick cards');
+  });
+
+  it('a path through a missing block leaves the tree unchanged', () => {
+    const src = script();
+    expect(updateBlockAt(src, [9, 'body', 0], { kind: 'endTurn' })).toBe(src);
+  });
+});
+
+describe('consumerSlotOf + defaultExprForSlot (wire disconnect writes)', () => {
+  const def = fixture();
+
+  it('resolves a BLOCK-level data slot with its type and bindings', () => {
+    const min = consumerSlotOf(def, script(), { blockPath: [1, 'body', 0], slots: ['min'] });
+    expect(min).toEqual({ key: 'min', label: 'Min', type: 'number' });
+    const filter = consumerSlotOf(def, script(), { blockPath: [1, 'body', 0], slots: ['filter'] });
+    expect(filter).toMatchObject({ key: 'filter', type: 'boolean', nullLabel: 'any card', addBindings: ['$card'] });
+  });
+
+  it('resolves a NESTED expression slot through its parent expr', () => {
+    const left = consumerSlotOf(def, script(), { blockPath: [0], slots: ['cond', 'left'] });
+    expect(left).toMatchObject({ key: 'left', label: 'A', type: 'any' }); // compare input
+    const card = consumerSlotOf(def, script(), {
+      blockPath: [1, 'body', 0], slots: ['filter', 'left', 'card'],
+    });
+    expect(card).toMatchObject({ key: 'card', type: 'card' }); // cardField input
+  });
+
+  it('returns null for unknown slots, missing blocks, and broken chains', () => {
+    expect(consumerSlotOf(def, script(), { blockPath: [0], slots: ['nope'] })).toBeNull();
+    expect(consumerSlotOf(def, script(), { blockPath: [9], slots: ['min'] })).toBeNull();
+    expect(consumerSlotOf(def, script(), { blockPath: [2], slots: ['cond', 'left'] })).toBeNull();
+  });
+
+  it('nullable slots disconnect to null; required slots get a typed literal', () => {
+    const nullable = consumerSlotOf(def, script(), { blockPath: [1, 'body', 0], slots: ['filter'] })!;
+    expect(defaultExprForSlot(def, nullable, [])).toBeNull();
+    expect(defaultExprForSlot(def, { key: 'k', label: 'K', type: 'number' }, [])).toEqual(num(1));
+    expect(defaultExprForSlot(def, { key: 'k', label: 'K', type: 'text' }, [])).toEqual({ kind: 'str', value: '' });
+    expect(defaultExprForSlot(def, { key: 'k', label: 'K', type: 'boolean' }, [])).toEqual({ kind: 'bool', value: true });
+    expect(defaultExprForSlot(def, { key: 'k', label: 'K', type: 'player' }, [])).toEqual({ kind: 'currentPlayer' });
+  });
+
+  it('card slots prefer a context binding, then fall back to a top card', () => {
+    const slot = { key: 'k', label: 'K', type: 'card' as const };
+    expect(defaultExprForSlot(def, slot, ['$card', '$self'])).toEqual({ kind: 'binding', name: '$card' });
+    expect(defaultExprForSlot(def, slot, ['$self'])).toEqual({ kind: 'binding', name: '$self' });
+    expect(defaultExprForSlot(def, slot, [])).toEqual({
+      kind: 'topCard', zone: { zoneId: 'z_trick', owner: null },
+    });
+  });
+});
+
+describe('pin typing', () => {
+  const def = fixture();
+
+  it('isTypeCompatible: any is a wildcard, otherwise exact match', () => {
+    expect(isTypeCompatible('any', 'number')).toBe(true);
+    expect(isTypeCompatible('card', 'any')).toBe(true);
+    expect(isTypeCompatible('number', 'number')).toBe(true);
+    expect(isTypeCompatible('number', 'text')).toBe(false);
+    expect(isTypeCompatible('boolean', 'card')).toBe(false);
+  });
+
+  it('exprOutType refines by def where the kind alone cannot', () => {
+    expect(exprOutType(def, { kind: 'getVar', varId: 'v_lead', target: null })).toBe('text');
+    expect(exprOutType(def, { kind: 'getVar', varId: 'v_score', target: null })).toBe('number');
+    expect(exprOutType(def, { kind: 'getVar', varId: 'gone', target: null })).toBe('any');
+    expect(exprKindOutType('getVar')).toBe('any'); // the unrefined kind-level answer
+    expect(exprOutType(def, { kind: 'binding', name: '$card' })).toBe('card');
+    expect(exprOutType(def, { kind: 'binding', name: '$owner' })).toBe('player');
+    expect(exprOutType(def, { kind: 'binding', name: '$fromZone' })).toBe('zone');
+    expect(exprOutType(def, { kind: 'binding', name: '$tag' })).toBe('text');
+    expect(exprOutType(def, { kind: 'binding', name: '$choice' })).toBe('any');
+    expect(exprOutType(def, { kind: 'cardZoneId', card: num(0) })).toBe('zone');
+  });
+});
+
+describe('lane edge cases', () => {
+  it('non-container blocks own no lanes and read as empty', () => {
+    expect(blockLanes({ kind: 'endTurn' })).toEqual([]);
+    expect(getLaneOf({ kind: 'shuffle', zone: { zoneId: 'z', owner: null } }, 'body')).toEqual([]);
+    const iff = script()[0];
+    expect(getLaneOf(iff, 'body')).toEqual([]); // an if has then/else, never body
+  });
+
+  it('laneBindings expose the iteration binding only where one exists', () => {
+    expect(laneBindings(script()[1], 'body')).toEqual(['$card']); // forEachCard
+    expect(laneBindings(script()[0], 'then')).toEqual([]); // if
+  });
+
+  it('mergeBindings dedupes and keeps the base reference when nothing is added', () => {
+    const base = ['$card'];
+    expect(mergeBindings(base, ['$card', '$self'])).toEqual(['$card', '$self']);
+    expect(mergeBindings(base)).toBe(base);
+    expect(mergeBindings(base, [])).toBe(base);
   });
 });

@@ -39,8 +39,9 @@ function makeEvent(kind: EventSpec['kind']): EventSpec {
   }
 }
 
-/** Bindings available to a trigger's condition/script (docs/engine-semantics.md). */
-function eventBindings(def: GameDef, ev: EventSpec): string[] {
+/** Bindings available to a trigger's condition/script (docs/engine-semantics.md).
+ *  Exported for tests: which bindings the script editor offers per event. */
+export function eventBindings(def: GameDef, ev: EventSpec): string[] {
   switch (ev.kind) {
     case 'cardEnterZone':
     case 'cardLeaveZone':
@@ -64,8 +65,8 @@ function eventBindings(def: GameDef, ev: EventSpec): string[] {
   }
 }
 
-/** One-line "when" summary for a collapsed trigger row. */
-function eventSummary(def: GameDef, ev: EventSpec): string {
+/** One-line "when" summary for a collapsed trigger row. Exported for tests. */
+export function eventSummary(def: GameDef, ev: EventSpec): string {
   const base = EVENT_KINDS.find((k) => k.kind === ev.kind)?.label ?? ev.kind;
   switch (ev.kind) {
     case 'phaseStart':

@@ -48,15 +48,38 @@ export function isStructurallySound(g: unknown): g is GameDef {
   }
 }
 
-export function loadGames(): GameDef[] {
+/**
+ * A load rejected some (or all) of the stored games. The next persist would
+ * overwrite the survivors, so keep the original bytes under a side key —
+ * nothing user-authored is ever truly gone — and say so in the console.
+ */
+function backupRejected(raw: string): void {
   try {
-    const raw = localStorage.getItem(KEY);
-    lastRaw = raw;
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isStructurallySound).map(migrateGameDef);
+    localStorage.setItem(`${KEY}.rejected`, raw);
+    console.warn(`[storage] stored games failed the soundness check; original bytes kept at ${KEY}.rejected`);
+  } catch { /* best-effort — the library itself is the priority */ }
+}
+
+export function loadGames(): GameDef[] {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
   } catch {
+    return []; // storage unavailable (privacy mode) — in-memory only
+  }
+  lastRaw = raw;
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      backupRejected(raw);
+      return [];
+    }
+    const sound = parsed.filter(isStructurallySound);
+    if (sound.length < parsed.length) backupRejected(raw);
+    return sound.map(migrateGameDef);
+  } catch {
+    backupRejected(raw);
     return [];
   }
 }
@@ -64,7 +87,13 @@ export function loadGames(): GameDef[] {
 export function persistGames(games: GameDef[]): boolean {
   try {
     const json = JSON.stringify(games); // serialized once — compared, then written
-    if (json === lastRaw) return true; // bytes already in storage — skip the write
+    if (json === lastRaw && localStorage.getItem(KEY) === json) {
+      // Bytes verifiably already in storage — skip the write (no quota churn,
+      // no storage events waking other tabs). The read-back guards against
+      // another tab's clear() emptying the key since we cached: skipping THEN
+      // would silently drop the save while reporting success.
+      return true;
+    }
     localStorage.setItem(KEY, json);
     lastRaw = json;
     return true;

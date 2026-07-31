@@ -103,12 +103,14 @@ export function InfoTab({ def, onChange }: { def: GameDef; onChange: (def: GameD
   );
 }
 
-function clampPlayers(raw: string): number {
+/** Raw player-count input → a sane 1..8 integer. Exported for tests. */
+export function clampPlayers(raw: string): number {
   const n = Math.round(Number(raw) || 1);
   return Math.max(1, Math.min(8, n));
 }
 
-function normalizeColor(c: string | undefined): string {
+/** Accent input → a #rrggbb color, else the default violet. Exported for tests. */
+export function normalizeColor(c: string | undefined): string {
   return c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#7c5cff';
 }
 

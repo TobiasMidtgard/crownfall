@@ -273,7 +273,7 @@ const BLOCK_ORDER: Block['kind'][] = [
   'moveCards', 'draw', 'deal', 'shuffle', 'flipCards', 'triggerAbilities',
   'setVar', 'changeVar',
   'if', 'repeat', 'repeatWhile', 'forEachPlayer', 'forEachCard',
-  'choose', 'chooseCards', 'choosePile', 'setNextPlayer',
+  'choose', 'chooseCards', 'choosePile', 'discardTo', 'setNextPlayer',
   'announce', 'cancelTopEffect', 'endPhase', 'endTurn', 'endGame',
 ];
 
@@ -425,7 +425,7 @@ const EXPR_ORDER: Expr['kind'][] = [
   'zoneCount', 'countCards', 'sumCards', 'topCard', 'bestCard',
   'cardField', 'cardOwner', 'cardZoneId', 'cardTypeIs', 'cardHasTag', 'filterRef',
   'currentPlayer', 'nextPlayer', 'playerCount', 'binding',
-  'turnNumber', 'stackSize', 'stackTopCard',
+  'turnNumber', 'stackSize', 'stackTopCard', 'phaseIs', 'phaseIndex', 'phasePos',
   'compare', 'math', 'logic', 'not',
 ];
 

@@ -12,7 +12,7 @@
  *  - styles, padding/gap/columns, card scales and z-order carry over.
  */
 import type {
-  GameDef, LayoutRect, ScreenElement, SeatRef, TableLayout,
+  GameDef, LayoutGroup, LayoutRect, ScreenElement, SeatRef, TableLayout,
 } from './types';
 import { SCHEMA_VERSION } from './types';
 import { uid } from './defaults';
@@ -57,25 +57,29 @@ function migrateLayout(def: GameDef, tl: TableLayout): ScreenElement[] {
   const order = tl.order ?? [...groups.map((g) => g.id), ...Object.keys(tl.board)];
   const placed = new Set<string>();
 
+  const emitGroup = (group: LayoutGroup) => {
+    placed.add(group.id);
+    const children: ScreenElement[] = [];
+    for (const [zid, r] of Object.entries(tl.board)) {
+      if (r.groupId !== group.id || placed.has(zid)) continue;
+      placed.add(zid);
+      // Group children stay group-relative.
+      children.push(zoneEl(def, zid, r, 'viewer', { x: r.x, y: r.y, w: r.w, h: r.h }));
+    }
+    elements.push({
+      kind: 'group',
+      id: group.id,
+      name: group.name,
+      rect: bandRect(group.rect, BOARD_TOP, BOARD_HEIGHT),
+      style: group.style,
+      children,
+    });
+  };
+
   for (const id of order) {
     const group = groups.find((g) => g.id === id);
     if (group && !placed.has(id)) {
-      placed.add(id);
-      const children: ScreenElement[] = [];
-      for (const [zid, r] of Object.entries(tl.board)) {
-        if (r.groupId !== group.id || placed.has(zid)) continue;
-        placed.add(zid);
-        // Group children stay group-relative.
-        children.push(zoneEl(def, zid, r, 'viewer', { x: r.x, y: r.y, w: r.w, h: r.h }));
-      }
-      elements.push({
-        kind: 'group',
-        id: group.id,
-        name: group.name,
-        rect: bandRect(group.rect, BOARD_TOP, BOARD_HEIGHT),
-        style: group.style,
-        children,
-      });
+      emitGroup(group);
       continue;
     }
     const r = tl.board[id];
@@ -84,9 +88,14 @@ function migrateLayout(def: GameDef, tl: TableLayout): ScreenElement[] {
       elements.push(zoneEl(def, id, r, 'viewer', bandRect(r, BOARD_TOP, BOARD_HEIGHT)));
     }
   }
-  // Anything order missed.
+  // Anything order missed: groups first (so their members nest inside them),
+  // then loose zones — including orphans whose groupId names no group, whose
+  // group-relative rect is banded as a best effort. Nothing may vanish.
+  for (const group of groups) {
+    if (!placed.has(group.id)) emitGroup(group);
+  }
   for (const [zid, r] of Object.entries(tl.board)) {
-    if (placed.has(zid) || r.groupId != null) continue;
+    if (placed.has(zid)) continue;
     elements.push(zoneEl(def, zid, r, 'viewer', bandRect(r, BOARD_TOP, BOARD_HEIGHT)));
   }
 

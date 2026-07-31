@@ -36,20 +36,31 @@ function fixture(): GameDef {
   };
 }
 
-const ALL_BLOCK_KINDS: Block['kind'][] = [
-  'moveCards', 'draw', 'shuffle', 'deal', 'setVar', 'changeVar', 'if', 'repeat',
-  'repeatWhile', 'forEachPlayer', 'forEachCard', 'choose', 'chooseCards', 'choosePile',
-  'triggerAbilities', 'announce', 'flipCards', 'cancelTopEffect', 'endPhase',
-  'endTurn', 'setNextPlayer', 'endGame',
-];
+/**
+ * Compile-checked kind rosters: Record<union, true> demands EVERY kind, so
+ * adding a Block/Expr kind without listing it here is a type error. The
+ * runtime asserts below then prove the registry's plain ORDER arrays (which
+ * the compiler cannot check) cover the full roster — a kind missing from an
+ * ORDER array would silently vanish from the picker.
+ */
+const BLOCK_KIND_SET: Record<Block['kind'], true> = {
+  moveCards: true, draw: true, shuffle: true, deal: true, setVar: true, changeVar: true,
+  if: true, repeat: true, repeatWhile: true, forEachPlayer: true, forEachCard: true,
+  choose: true, chooseCards: true, choosePile: true, discardTo: true, triggerAbilities: true,
+  announce: true, flipCards: true, cancelTopEffect: true, endPhase: true,
+  endTurn: true, setNextPlayer: true, endGame: true,
+};
+const ALL_BLOCK_KINDS = Object.keys(BLOCK_KIND_SET) as Block['kind'][];
 
-const ALL_EXPR_KINDS: Expr['kind'][] = [
-  'num', 'str', 'bool', 'getVar', 'zoneCount', 'cardField', 'topCard',
-  'binding', 'currentPlayer', 'playerCount', 'turnNumber', 'nextPlayer',
-  'cardOwner', 'cardZoneId', 'math', 'compare', 'logic', 'not', 'bestCard',
-  'countCards', 'sumCards', 'random', 'stackSize', 'stackTopCard',
-  'cardTypeIs', 'cardHasTag', 'filterRef',
-];
+const EXPR_KIND_SET: Record<Expr['kind'], true> = {
+  num: true, str: true, bool: true, getVar: true, zoneCount: true, cardField: true,
+  topCard: true, binding: true, currentPlayer: true, playerCount: true, turnNumber: true,
+  nextPlayer: true, cardOwner: true, cardZoneId: true, math: true, compare: true,
+  logic: true, not: true, bestCard: true, countCards: true, sumCards: true,
+  random: true, stackSize: true, stackTopCard: true, cardTypeIs: true,
+  cardHasTag: true, filterRef: true, phaseIndex: true, phaseIs: true, phasePos: true,
+};
+const ALL_EXPR_KINDS = Object.keys(EXPR_KIND_SET) as Expr['kind'][];
 
 describe('registry block factories', () => {
   it('covers every Block kind exactly once', () => {

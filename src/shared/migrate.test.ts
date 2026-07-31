@@ -225,4 +225,201 @@ describe('tabbed → selector migration', () => {
     expect('tabbed' in g).toBe(false);
     expect(g.children).toEqual([]);
   });
+
+  it('converts a tabbed group nested inside a NON-group container', () => {
+    const def: GameDef = {
+      ...migrateGameDef(v1Def()),
+      screenLayout: {
+        aspect: null,
+        elements: [{
+          ...textPanel('host', 'Host text'),
+          children: [{
+            kind: 'group', id: 'inner', name: 'Inner', rect, tabbed: true,
+            children: [textPanel('ip', 'Only panel')],
+          }],
+        }],
+      },
+    };
+    const out = migrateGameDef(def);
+    const host = out.screenLayout!.elements[0];
+    const inner = host.children![0] as GroupEl;
+    expect('tabbed' in inner).toBe(false);
+    expect(inner.children.map((c) => c.id)).toEqual(['inner_selbar', 'ip']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Legacy tableLayout (v3) → screenLayout element tree
+// ---------------------------------------------------------------------------
+
+type ZoneEl = Extract<ScreenElement, { kind: 'zone' }>;
+
+/** kind-aware label: zone elements by zoneId, everything else by element id. */
+function elKey(el: ScreenElement): string {
+  return el.kind === 'zone' ? el.zoneId : el.id;
+}
+
+describe('legacy tableLayout → screenLayout', () => {
+  it('maps a board zone into the middle band with 1-decimal rounding', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = {
+      board: { z1: { x: 10, y: 33, w: 30, h: 33, cardScale: 7, showName: true, padding: 2, gap: 1 } },
+      seat: {},
+    };
+    const out = migrateGameDef(legacy);
+    expect(out.tableLayout).toBeUndefined();
+    const el = out.screenLayout!.elements[0] as ZoneEl;
+    expect(el.kind).toBe('zone');
+    expect(el.zoneId).toBe('z1');
+    expect(el.name).toBe('Deck');
+    expect(el.seat).toBe('shared'); // z1 is shared-owner: seat forced to 'shared'
+    // Band: y 16..74 (h 58). 16 + 0.33*58 = 35.14 → 35.1; 0.33*58 = 19.14 → 19.1.
+    expect(el.rect).toEqual({ x: 10, y: 35.1, w: 30, h: 19.1 });
+    expect(el.cardScale).toBe(7);
+    expect(el.showName).toBe(true);
+    expect(el.padding).toBe(2);
+    expect(el.gap).toBe(1);
+  });
+
+  it('a zone whose groupId names a MISSING group still survives (banded best-effort)', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = {
+      board: { z1: { x: 10, y: 20, w: 30, h: 40, groupId: 'ghost' } },
+      seat: {},
+    };
+    const out = migrateGameDef(legacy);
+    const el = out.screenLayout!.elements.find(
+      (e): e is ZoneEl => e.kind === 'zone' && e.zoneId === 'z1');
+    expect(el).toBeDefined();
+    expect(el!.rect).toEqual({ x: 10, y: 27.6, w: 30, h: 23.2 });
+  });
+
+  it('a group ABSENT from an explicit order is still emitted, with its members', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = {
+      board: {
+        z1: { x: 0, y: 0, w: 10, h: 10 },
+        // 'z9' is not in def.zones: the element falls back to the raw zone id.
+        z9: { x: 5, y: 5, w: 10, h: 10, groupId: 'grp' },
+      },
+      seat: {},
+      groups: [{ id: 'grp', name: 'Market', rect: { x: 0, y: 0, w: 50, h: 50 } }],
+      order: ['z1'], // forgot the group
+    };
+    const out = migrateGameDef(legacy);
+    const elements = out.screenLayout!.elements;
+    expect(elements.map(elKey)).toEqual(['z1', 'grp']);
+    const grp = elements[1] as GroupEl;
+    const member = grp.children[0] as ZoneEl;
+    expect(member.zoneId).toBe('z9');
+    expect(member.name).toBe('z9');
+    // Group members keep their GROUP-relative rect.
+    expect(member.rect).toEqual({ x: 5, y: 5, w: 10, h: 10 });
+  });
+
+  it('honors order for groups and standalones; nothing is emitted twice', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = {
+      board: {
+        z1: { x: 0, y: 0, w: 10, h: 10 },
+        z9: { x: 1, y: 1, w: 2, h: 2, groupId: 'grp' },
+      },
+      seat: {},
+      groups: [{ id: 'grp', name: 'Market', rect: { x: 0, y: 0, w: 50, h: 50 } }],
+      order: ['grp', 'z1', 'grp', 'z1'], // duplicates are ignored
+    };
+    const out = migrateGameDef(legacy);
+    expect(out.screenLayout!.elements.map(elKey)).toEqual(['grp', 'z1']);
+  });
+
+  it('each seat zone becomes an opp1 copy (top band) and a viewer copy (bottom band)', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = {
+      board: {},
+      seat: { z2: { x: 10, y: 50, w: 80, h: 100 } },
+    };
+    const out = migrateGameDef(legacy);
+    const els = out.screenLayout!.elements as ZoneEl[];
+    expect(els).toHaveLength(2);
+    const [opp, viewer] = els;
+    expect(opp.seat).toBe('opp1');
+    expect(opp.name).toBe('Hand (opponent)');
+    expect(opp.rect).toEqual({ x: 10, y: 6.5, w: 80, h: 13 }); // band 0..13
+    expect(viewer.seat).toBe('viewer');
+    expect(viewer.name).toBe('Hand');
+    expect(viewer.rect).toEqual({ x: 10, y: 89, w: 80, h: 22 }); // band 78..100
+  });
+
+  it('a shared-owner zone in the seat map is forced to seat "shared" in both copies', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = { board: {}, seat: { z1: { x: 0, y: 0, w: 50, h: 50 } } };
+    const out = migrateGameDef(legacy);
+    const els = out.screenLayout!.elements as ZoneEl[];
+    expect(els.map((e) => e.seat)).toEqual(['shared', 'shared']);
+  });
+
+  it('drops tableLayout when a screenLayout already exists, keeping it untouched', () => {
+    const authored = migrateGameDef(tabbedDef());
+    const both: GameDef = {
+      ...authored,
+      tableLayout: { board: { z1: { x: 0, y: 0, w: 10, h: 10 } }, seat: {} },
+    };
+    const out = migrateGameDef(both);
+    expect(out.tableLayout).toBeUndefined();
+    expect(out.screenLayout).toBe(authored.screenLayout);
+  });
+
+  it('carries the board background over', () => {
+    const legacy = v1Def();
+    legacy.tableLayout = { background: 'radial-gradient(#123, #000)', board: {}, seat: {} };
+    const out = migrateGameDef(legacy);
+    expect(out.screenLayout!.background).toBe('radial-gradient(#123, #000)');
+    expect(out.screenLayout!.aspect).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Removed phaseDots element → phase-track group (or empty-text fallback)
+// ---------------------------------------------------------------------------
+
+describe('phaseDots migration fallback', () => {
+  it('a def with ZERO phases replaces the element with an empty text box', () => {
+    const base = migrateGameDef(v1Def());
+    const def: GameDef = {
+      ...base,
+      phases: [],
+      screenLayout: {
+        aspect: null,
+        elements: [{
+          kind: 'phaseDots', id: 'pd1', name: 'Phases', rect: { x: 1, y: 2, w: 30, h: 4 },
+        } as unknown as ScreenElement],
+      },
+    };
+    const out = migrateGameDef(def);
+    expect(out.screenLayout!.elements[0]).toEqual({
+      kind: 'text', id: 'pd1', name: 'Phases', rect: { x: 1, y: 2, w: 30, h: 4 },
+      text: '', fontSize: 1, align: 'center',
+    });
+  });
+
+  it('with phases present it becomes a phase-track group preserving identity', () => {
+    const base = migrateGameDef(v1Def());
+    const def: GameDef = {
+      ...base,
+      screenLayout: {
+        aspect: null,
+        elements: [{
+          kind: 'group', id: 'wrap', name: 'Wrap', rect, children: [{
+            kind: 'phaseDots', id: 'pd2', name: 'Dots', rect,
+          } as unknown as ScreenElement],
+        }],
+      },
+    };
+    const out = migrateGameDef(def);
+    const wrap = out.screenLayout!.elements[0] as GroupEl;
+    const track = wrap.children[0];
+    expect(track.kind).toBe('group');
+    expect(track.id).toBe('pd2');
+    expect(track.name).toBe('Dots');
+  });
 });

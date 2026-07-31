@@ -148,6 +148,7 @@ export function hostGame(def: GameDef, seed: number, hostName: string): HostHand
   const peer = new Peer(peerId(code));
   let cancelled = false;
   let matched = false;
+  let matchedConn: DataConnection | null = null;
   const match = new Promise<MatchStart>((resolve, reject) => {
     peer.on('error', (e) => {
       // Post-match (or post-cancel) errors belong to the live link / nobody;
@@ -160,6 +161,9 @@ export function hostGame(def: GameDef, seed: number, hostName: string): HostHand
       conn.on('data', (raw) => {
         const msg = raw as WireMsg;
         if (msg.t !== 'join') return;
+        // A duplicate join on the LIVE channel (guest retry / echoed frame)
+        // is noise — a full-refusal here would hang up the match itself.
+        if (conn === matchedConn) return;
         if (cancelled || matched) {
           // The room is spoken for: refuse politely, then hang up (the
           // delay lets the refusal flush before the channel dies).
@@ -170,6 +174,7 @@ export function hostGame(def: GameDef, seed: number, hostName: string): HostHand
           return;
         }
         matched = true;
+        matchedConn = conn;
         const seatNames = [hostName, msg.name || 'Challenger'];
         conn.send({ t: 'hello', def, seed, seatNames, guestSeat: 1 } satisfies WireMsg);
         resolve({ def, seed, seatNames, localSeat: 0, link: wrap(conn, peer) });

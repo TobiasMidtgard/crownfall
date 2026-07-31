@@ -12,7 +12,8 @@
  * mason tools). Everything else in the Forge stays open to every visitor.
  */
 import { Suspense, lazy } from 'react';
-import { ensureDominionSeed, DOMINION_GAME_ID } from './seedDominion';
+import { ensureDominionSeed } from './seedDominion';
+import { dominionReadOnly, dominionSkinned, parseForgeRoute, translate } from './forgeRoutes';
 import { useUser } from '../hall/state/auth';
 import '../styles.css';
 import './dominion-skin.css';
@@ -30,14 +31,6 @@ export interface ForgeAppProps {
   /** Path after '#/forge/', e.g. '' | 'edit/<id>' | 'play/<id>'. */
   sub: string;
   navigate: (hash: string) => void;
-}
-
-/** '#/edit/x' → '#/forge/edit/x', '#/' → '#/forge'; hall routes pass through. */
-function translate(hash: string): string {
-  const raw = hash.replace(/^#\/?/, '');
-  if (raw === '' || raw === '/') return '#/forge';
-  if (/^(edit|play)\//.test(raw)) return `#/forge/${raw}`;
-  return hash;
 }
 
 /** The Forge's anvil mark — inline SVG per the ornament rule (no emoji). */
@@ -61,20 +54,17 @@ function AnvilMark() {
 
 export default function ForgeApp({ sub, navigate }: ForgeAppProps) {
   const forgeNavigate = (hash: string) => navigate(translate(hash));
-  const parts = sub.split('/').filter(Boolean);
-  const page = parts[0] === 'edit' && parts[1] ? { kind: 'edit' as const, id: parts[1] }
-    : parts[0] === 'play' && parts[1] ? { kind: 'play' as const, id: parts[1] }
-    : { kind: 'home' as const };
+  const page = parseForgeRoute(sub);
 
   // The hall's flagship table is the keeper's to reshape (PRODUCT.md), but a
   // silent bounce was a dead end. Non-keepers now open it READ-ONLY: they see
   // the whole design and can "Clone & edit" their own copy — the keeper saves.
   const user = useUser();
-  const dominionReadOnly = page.kind === 'edit' && page.id === DOMINION_GAME_ID && user?.keeper !== true;
+  const readOnly = dominionReadOnly(page, user?.keeper);
 
   // The hall's table wears its dress wherever it is played — the Forge's
   // play route included, not just #/play/dominion.
-  const skinned = page.kind === 'play' && page.id === DOMINION_GAME_ID;
+  const skinned = dominionSkinned(page);
 
   return (
     <div className={`forge-root app-shell${skinned ? ' dominion-skin' : ''}`}>
@@ -105,8 +95,8 @@ export default function ForgeApp({ sub, navigate }: ForgeAppProps) {
             key={page.id}
             gameId={page.id}
             navigate={forgeNavigate}
-            readOnly={dominionReadOnly}
-            readOnlyNote={dominionReadOnly
+            readOnly={readOnly}
+            readOnlyNote={readOnly
               ? "This is the hall's own table — only the keeper reshapes it. Sign in as the keeper, or clone it to make your own."
               : undefined}
           />

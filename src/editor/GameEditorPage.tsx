@@ -25,6 +25,7 @@ import { SystemsTab } from './tabs/SystemsTab';
 import { ActionsTab } from './tabs/ActionsTab';
 import { RulesTab } from './tabs/RulesTab';
 import { FiltersTab } from './tabs/FiltersTab';
+import { LobbyTab } from './tabs/LobbyTab';
 import './editor.css';
 
 export interface GameEditorPageProps {
@@ -50,12 +51,14 @@ const SECTIONS = [
   { id: 'actions', label: 'Actions', icon: 'actions' },
   { id: 'rules', label: 'Rules', icon: 'rules' },
   { id: 'filters', label: 'Filters', icon: 'filters' },
+  // The real pre-game lobby (seats, seed, kingdom) — configure and launch.
+  { id: 'lobby', label: 'Lobby', icon: 'lobby' },
 ] as const satisfies readonly { id: string; label: string; icon: EdIconName }[];
 
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 /** Sections that host big surfaces (card grids, node graphs) open wide. */
-const WIDE_BY_DEFAULT: ReadonlySet<SectionId> = new Set(['cards', 'systems', 'actions', 'rules']);
+const WIDE_BY_DEFAULT: ReadonlySet<SectionId> = new Set(['cards', 'systems', 'actions', 'rules', 'lobby']);
 
 const SAVE_DEBOUNCE_MS = 400;
 
@@ -312,7 +315,12 @@ export function GameEditorPage({ gameId, navigate, readOnly: forcedReadOnly, rea
                 </button>
               </header>
               <div className="ed-panel-body">
-                {readOnly && (
+                {/* The Lobby configures a PLAY session, not the def — it stays
+                    live (and un-bannered) even for read-only built-ins. */}
+                {panel === 'lobby' && (
+                  <LobbyTab def={draft} navigate={navigate} onBeforeStart={flushSave} />
+                )}
+                {panel !== 'lobby' && readOnly && (
                   <div className="ed-banner ed-panel-readonly">
                     <span>Read-only — clone the game to make changes.</span>
                     <button type="button" className="btn btn-small btn-primary" onClick={cloneAndEdit}>

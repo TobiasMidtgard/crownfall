@@ -207,6 +207,15 @@ const BLOCK_ENTRIES: { [K in Block['kind']]: BlockEntry } = {
       min: num(1), max: num(1), prompt: 'Choose cards', revealed: false, body: [],
     }),
   },
+  orderCards: {
+    category: 'players', label: 'Ask to arrange cards',
+    description: 'Let a player put a zone’s cards back in any order they like — e.g. Sentry’s “put the rest back on top in any order”. The card they place first ends up closest to the destination end.',
+    make: (def) => ({
+      kind: 'orderCards', who: null, from: firstZoneRef(def), filter: null,
+      to: secondZoneRef(def), toPosition: 'top', faceUp: false,
+      prompt: 'Put them back in any order', revealed: true,
+    }),
+  },
   discardTo: {
     category: 'players', label: 'Discard down to N',
     description: 'A player keeps N cards in a zone and discards the rest into another zone (their choice which) — e.g. Militia’s “discard down to 3”.',
@@ -273,7 +282,7 @@ const BLOCK_ORDER: Block['kind'][] = [
   'moveCards', 'draw', 'deal', 'shuffle', 'flipCards', 'triggerAbilities',
   'setVar', 'changeVar',
   'if', 'repeat', 'repeatWhile', 'forEachPlayer', 'forEachCard',
-  'choose', 'chooseCards', 'choosePile', 'setNextPlayer',
+  'choose', 'chooseCards', 'orderCards', 'choosePile', 'setNextPlayer',
   'announce', 'cancelTopEffect', 'endPhase', 'endTurn', 'endGame',
 ];
 

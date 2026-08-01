@@ -269,6 +269,17 @@ export function execNodeRows(def: GameDef, block: Block): NodeRow[] {
       field('revealed'),
       ...lanes,
     ];
+    case 'orderCards': return [
+      data('who', 'Who', 'player', { nullLabel: 'current player' }),
+      field('from'),
+      data('filter', 'Where', 'boolean', { nullLabel: 'any card', addBindings: ['$card'] }),
+      field('to'),
+      field('placement'),
+      field('facing'),
+      field('tag'),
+      field('prompt'),
+      field('revealed'),
+    ];
     case 'choosePile': return [
       data('who', 'Who', 'player', { nullLabel: 'current player' }),
       field('from'),

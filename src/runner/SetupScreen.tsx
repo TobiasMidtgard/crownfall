@@ -2,17 +2,23 @@
  * Pre-game setup: validation gate (errors block, warnings collapse), seat
  * configuration (count stepper, names, Human/AI toggles), and a reproducible
  * random seed with a reroll button.
+ *
+ * Rendered from the play route AND from the Forge editor's Lobby panel, so —
+ * like ScreenRenderer — it imports its own stylesheet: any chunk that pulls in
+ * this screen ships the .rn-* rules its markup needs.
  */
 import { useEffect, useState } from 'react';
 import type { GameDef, ValidationIssue } from '../shared/types';
 import type { KingdomSet } from '../shared/kingdoms';
 import { rollSeed } from './layout';
 import type { SeatSetup } from './session';
+import './runner.css';
 
 /** The setup screen's Kingdom picker: catalog + presets, injected by the
  *  host page (PlayPage) for defs whose setup supports kingdom swapping. */
 export interface KingdomPicker {
-  /** Every pickable card: name + printed cost + type line, cost-sorted. */
+  /** Every pickable card: name + printed cost + type line, ordered by
+   *  category (primary type) and then by cost inside each category. */
   catalog: { name: string; cost: number; kind: string; expansion?: string }[];
   /** Preset sets (exactly ten names each). */
   sets: KingdomSet[];

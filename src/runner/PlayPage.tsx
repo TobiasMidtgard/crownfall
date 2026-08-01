@@ -12,23 +12,18 @@
  * offers the only exit (back to setup).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { GameDef } from '../shared/types';
 import { validateGameDef } from '../shared/validate';
-import { KINGDOM_SETS } from '../shared/kingdoms';
 import { getGameById } from '../state/store';
-import {
-  activeKingdomCards, kingdomCatalog, landscapeCatalog, pickKingdom, pickLandscapes,
-  supportsKingdomPicking, supportsProsperityBasics, withProsperityBasics,
-} from '../forge/dominionGame';
 import { rollSeed } from './layout';
+import { applyKingdomChoice, useKingdomSetup } from './kingdomSetup';
+import { takeLobbyHandoff } from './lobbyHandoff';
 import { hostGame, joinGame, type MatchStart, type NetAdapter, type NetFault } from './net';
 import { FatalScreen } from './overlays';
 import type { SeatSetup } from './session';
 import { SetupScreen, type OnlineStatus } from './SetupScreen';
 import { TableScreen } from './TableScreen';
 import './runner.css';
-
-/** How many piles a kingdom takes (the preset sets are the source of truth). */
-const KINGDOM_SIZE = 10;
 
 export interface PlayPageProps {
   gameId: string;
@@ -58,48 +53,22 @@ export function PlayPage({ gameId, navigate }: PlayPageProps) {
   const matchOverRef = useRef(false);
 
   // ----- the Kingdom picker (defs whose setup swaps supply piles) -----
-  const kingdomable = useMemo(() => (def ? supportsKingdomPicking(def) : false), [def]);
-  const [kingdomCards, setKingdomCards] = useState<string[] | null>(null); // null = def's own
-  const prosperityAble = useMemo(() => (def ? supportsProsperityBasics(def) : false), [def]);
-  const [prosperity, setProsperity] = useState(false);
-  // The landscape sideboard (Events / Landmarks) — dormant until a
-  // registered expansion actually ships landscape cards.
-  const landCatalog = useMemo(() => (def && kingdomable ? landscapeCatalog(def) : []), [def, kingdomable]);
-  const [landscapes, setLandscapes] = useState<string[]>([]);
-  const pickerData = useMemo(() => {
-    if (!def || !kingdomable) return null;
-    return {
-      catalog: kingdomCatalog(def),
-      sets: KINGDOM_SETS,
-      size: KINGDOM_SIZE,
-      value: kingdomCards ?? activeKingdomCards(def),
-    };
-  }, [def, kingdomable, kingdomCards]);
-  /** The def the TABLE runs: the stored def with the chosen kingdom applied,
-   *  then the Prosperity basics toggle (order matters — see the transform). */
-  const runDef = useMemo(() => {
-    if (!def) return def;
-    let out = def;
-    if (kingdomable && kingdomCards !== null) {
-      const active = activeKingdomCards(def);
-      const same = active.length === kingdomCards.length
-        && kingdomCards.every((n) => active.includes(n));
-      try {
-        if (!same) out = pickKingdom(out, kingdomCards);
-      } catch {
-        out = def; // an unknown name (keeper deleted a card) — fall back
-      }
-    }
-    if (kingdomable && landscapes.length > 0) {
-      try {
-        out = pickLandscapes(out, landscapes);
-      } catch {
-        // a deleted landscape — play without the sideboard
-      }
-    }
-    if (prosperityAble && prosperity) out = withProsperityBasics(out, true);
-    return out;
-  }, [def, kingdomable, kingdomCards, landscapes, prosperityAble, prosperity]);
+  const { picker, runDef } = useKingdomSetup(def);
+
+  // A lobby configured elsewhere (the Forge editor's Lobby panel) hands over
+  // its seats/seed/kingdom exactly once: claim it on mount and open the table
+  // on those choices instead of showing a second, empty lobby. The def is
+  // transformed here rather than through the picker's state so the baton stays
+  // one-shot — coming back to setup afterwards gets the normal lobby.
+  const [handoffDef, setHandoffDef] = useState<GameDef | null>(null);
+  useEffect(() => {
+    const h = takeLobbyHandoff(gameId);
+    if (h === null) return;
+    const d = getGameById(gameId);
+    if (!d) return;
+    setHandoffDef(applyKingdomChoice(d, h.kingdom));
+    setRun({ seats: h.seats, seed: h.seed, runId: 1 });
+  }, [gameId]);
 
   // Leaving an online table (or the page) hangs up the link.
   useEffect(() => () => {
@@ -250,17 +219,7 @@ export function PlayPage({ gameId, navigate }: PlayPageProps) {
           online?.cancel();
           setOnline(null);
         }}
-        kingdom={pickerData === null ? null : {
-          ...pickerData,
-          onChange: setKingdomCards,
-          prosperity: prosperityAble ? { value: prosperity, onChange: setProsperity } : null,
-          landscapes: landCatalog.length > 0 ? {
-            catalog: landCatalog,
-            value: landscapes,
-            onChange: setLandscapes,
-            max: 2,
-          } : null,
-        }}
+        kingdom={picker}
       />
     );
   }
@@ -268,7 +227,7 @@ export function PlayPage({ gameId, navigate }: PlayPageProps) {
   return (
     <TableScreen
       key={run.runId}
-      def={runDef ?? def}
+      def={handoffDef ?? runDef ?? def}
       seats={run.seats}
       seed={run.seed}
       navigate={navigate}

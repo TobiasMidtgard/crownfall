@@ -38,7 +38,7 @@ function fixture(): GameDef {
 
 const ALL_BLOCK_KINDS: Block['kind'][] = [
   'moveCards', 'draw', 'shuffle', 'deal', 'setVar', 'changeVar', 'if', 'repeat',
-  'repeatWhile', 'forEachPlayer', 'forEachCard', 'choose', 'chooseCards', 'choosePile',
+  'repeatWhile', 'forEachPlayer', 'forEachCard', 'choose', 'chooseCards', 'orderCards', 'choosePile',
   'triggerAbilities', 'announce', 'flipCards', 'cancelTopEffect', 'endPhase',
   'endTurn', 'setNextPlayer', 'endGame',
 ];

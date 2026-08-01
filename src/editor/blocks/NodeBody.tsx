@@ -291,6 +291,58 @@ export function ExecFieldControl({ def, block, fieldKey, bindings, onChange }: {
         );
       }
       return null;
+    case 'orderCards':
+      if (fieldKey === 'from') {
+        return <><Label>from</Label><ZoneRefChip def={def} value={block.from} onChange={(from) => onChange({ ...block, from })} bindings={bindings} title="Arrange which zone's cards?" /></>;
+      }
+      if (fieldKey === 'to') {
+        return <><Label>to</Label><ZoneRefChip def={def} value={block.to} onChange={(to) => onChange({ ...block, to })} bindings={bindings} title="Put them back into which zone?" /></>;
+      }
+      if (fieldKey === 'placement') {
+        return <PositionChip value={block.toPosition} onChange={(toPosition) => onChange({ ...block, toPosition })} />;
+      }
+      if (fieldKey === 'facing') {
+        return <FaceUpCycleChip value={block.faceUp} onChange={(faceUp) => onChange({ ...block, faceUp })} />;
+      }
+      if (fieldKey === 'tag') {
+        return (
+          <>
+            <Label>tag</Label>
+            <MoveTagInput
+              value={block.tag ?? ''}
+              placeholder="no tag"
+              onChange={(raw) => onChange({ ...block, tag: raw === '' ? null : raw })}
+            />
+          </>
+        );
+      }
+      if (fieldKey === 'prompt') {
+        return (
+          <>
+            <Label>prompt</Label>
+            <input
+              type="text"
+              className="input gr-inline-text"
+              value={block.prompt}
+              aria-label="Prompt shown to the arranging player"
+              onChange={(e) => onChange({ ...block, prompt: e.target.value })}
+            />
+          </>
+        );
+      }
+      if (fieldKey === 'revealed') {
+        return (
+          <button
+            type="button"
+            className="blk-chip"
+            title="Show face-down cards to the player arranging them?"
+            onClick={() => onChange({ ...block, revealed: !block.revealed })}
+          >
+            {block.revealed ? 'revealed to chooser' : 'faces stay hidden'}
+          </button>
+        );
+      }
+      return null;
     case 'choose':
       return <><Label>picks</Label><ChoiceSpecChip def={def} value={block.choice} onChange={(choice) => onChange({ ...block, choice })} bindings={bindings} /></>;
     case 'chooseCards':

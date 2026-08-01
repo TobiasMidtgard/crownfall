@@ -635,10 +635,12 @@ function Workspace({ def, layout, onChange, onOpenCards }: {
   const keyCtx = useRef({
     sel, fullscreen, drawer, elements, focusPath, scopeEls, scopeIndex, setScopeEls, setFocus,
     undo, redo, copySelection, pasteClipboard, duplicateSelection, groupSelection, ungroup, index,
+    focusElement,
   });
   keyCtx.current = {
     sel, fullscreen, drawer, elements, focusPath, scopeEls, scopeIndex, setScopeEls, setFocus,
     undo, redo, copySelection, pasteClipboard, duplicateSelection, groupSelection, ungroup, index,
+    focusElement,
   };
 
   useEffect(() => {
@@ -679,6 +681,16 @@ function Workspace({ def, layout, onChange, onOpenCards }: {
         return;
       }
       if (ctx.sel.length === 0) return;
+
+      // Enter focuses the selected element. Double-click can't be that path
+      // for every kind — on a container it drills the selection inward, and
+      // on a plain text/button leaf it starts an inline edit — so this (and
+      // the ⛶ Focus button) is the gesture that works on ANY element.
+      if (e.key === 'Enter' && ctx.sel.length === 1) {
+        e.preventDefault();
+        ctx.focusElement(ctx.sel[0]);
+        return;
+      }
 
       if (mod && k === 'c') {
         e.preventDefault();

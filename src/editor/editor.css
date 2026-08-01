@@ -228,6 +228,12 @@
   margin-bottom: 12px;
   font-size: 0.9rem;
 }
+
+/* Lobby panel: the runner's own setup screen, which centres itself against a
+   full viewport. Inside a panel it should simply fill the column. */
+.ed-lobby-note { margin: 0 0 10px; font-size: 0.9rem; }
+/* The panel body is the scroller; the setup screen just flows inside it. */
+.ed-lobby .rn-setup { overflow: visible; }
 /* …and the fieldset wrapper actually switches them off. */
 .ed-panel-fieldset {
   border: 0;

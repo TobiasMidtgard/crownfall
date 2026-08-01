@@ -39,6 +39,7 @@ engine, the example games, and the tests agree exactly.
 - **Move-cause tags**: `moveCards` (and `draw`) carry an optional `tag` (free-form string; canonical vocabulary `gain`/`buy`/`trash`/`discard`/`play`/`draw`/`cleanup`). The tag rides on the move's `cardEnterZone`/`cardLeaveZone` events (`null` for untagged moves): trigger `EventSpec`s and ability `tagFilter`s with a tag match only moves carrying exactly that tag; a null/absent filter matches any move. Scripts read the cause via the `$tag` binding. The engine also stamps `state.moveTags[cardId]` with each card's most recent move tag (rendering surface for per-tag flight tuning; never read back by rules).
 - `draw { who, count, from, refillFrom, to, faceUp, tag }`: move `count` cards one at a time from the top of `from` to `to`. Whenever `from` is empty and `refillFrom` (optional) is not, ALL of `refillFrom` moves into `from` face-down (untagged move) and is shuffled with the game RNG, then drawing continues; stops early when both are empty. A refill ref resolving to the source instance is skipped. Each drawn card charges budget (like `deal`) and emits move events tagged `tag` (default `'draw'`). `who` (player expr, null = contextual) sets the contextual player for owner-less zone refs.
 - `choosePile { who, from, filter, groupBy: 'def', prompt, optional, body }`: the (filtered, `$card` bound per candidate) zone's cards group into one pile per distinct identity — custom cards by `defId`, standard cards by name — in first-appearance order (bottom→top), each represented by its TOP copy. Asks `who` via a `'pile'` ChoiceRequest (`cardIds` = representatives, `counts` = pile sizes); the answer is a representative id (or null to decline when `optional`). `body` runs once with `$card` = the chosen representative. No piles: optional is silent, mandatory reports and skips. Groups are computed at ask time (no staging zone). The usual 3-retry/first-pile-fallback applies.
+- `orderCards { who, from, filter, to, toPosition, faceUp, tag, prompt, revealed }`: `who` arranges the (filtered) cards and they move to `to` in that arrangement — first placed ends up closest to `toPosition`. Fewer than two candidates never prompt. See "Arrangement" below.
 - `triggerAbilities { card, on: 'enterZone', zoneId }`: enqueue a **synthetic** `cardEnterZone` event for `zoneId` tagged `'play'` WITHOUT moving the card (`fromZoneId` = its current zone; `toOwner` = its holder's owner when it already sits in that zone, else the contextual player). It drains normally, so the card's enter-zone abilities re-fire, **global triggers watching that zone also fire** (it *is* "the card is played again"), and stacked abilities still stack; cascades are bounded by DRAIN_ROUNDS/STACK_CAP. A null card expr is a silent no-op; a non-card value or unknown zone reports and no-ops. No `cardLeaveZone` is emitted and `state.moveTags` is untouched.
 - `shuffle`: Fisher-Yates with the game RNG.
 - `deal`: from a shared (or resolved) zone, round-robin starting at the current player: one card from the top to each player's instance of `toZoneId`, repeated `count` times (each player gets `count` cards). Stops early when the source empties. Facing kept.
@@ -188,6 +189,36 @@ visibility (deck searches); it does not change state facing. The single-card
 string of instance ids (`ChoiceAnswer` stays a string) — the engine validates
 ids, bounds, and uniqueness with the usual 3-retry rule, falling back to the
 first `min` candidates.
+
+## Arrangement (`orderCards`)
+
+Block
+`orderCards { who, from, filter, to, toPosition, faceUp, tag, prompt, revealed }`:
+builds candidates like `chooseCards` (zone + filter), asks `who` (null =
+current player) to arrange **all** of them, then moves them into `to`. The
+card placed FIRST ends up closest to `toPosition` — first = topmost when
+putting cards back on top. This is the "put them back in any order"
+primitive; it has no `body` (the move IS the effect).
+
+Fewer than two candidates never prompt: zero is a no-op, one moves straight
+across. ChoiceRequest gains `{ kind: 'order', cardIds, revealed, tone }`; the
+answer is a JSON array string holding every offered id exactly once — a
+permutation. Anything else (short, long, duplicated, foreign ids) is invalid
+under the usual 3-retry rule, and the fallback is the zone's own order, so a
+refusing or broken provider can never drop or duplicate a card.
+
+Cards move one at a time and each lands at `toPosition`, displacing the last,
+so the engine lays the arrangement down back-to-front at whichever end it is
+filling.
+
+## Choice tone (presentation)
+
+Every card-bearing ChoiceRequest may carry `tone: 'neutral' | 'danger' |
+'warn' | 'good'` (from the `chooseCards`/`orderCards` blocks). It colours the
+sheet's selection chrome only — the engine never branches on it, and it is
+absent from every legality and determinism path. Its purpose is telling two
+back-to-back prompts over the SAME cards apart (Sentry asks "trash any
+number", then "discard any number").
 
 ## Pile choice (`choosePile`)
 

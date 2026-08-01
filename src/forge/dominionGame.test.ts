@@ -904,12 +904,29 @@ describe('kingdom picker helpers (the setup screen surface)', () => {
     expect(supportsKingdomPicking({ ...def, setup: [] })).toBe(false);
   });
 
-  it('catalogs every kingdom card with printed cost + type line, cost-sorted', () => {
+  it('catalogs every kingdom card with printed cost + type line, by category then cost', () => {
     const cat = kingdomCatalog(def);
     expect(cat.map((c) => c.name).sort()).toEqual(kingdomCardNames(def).sort());
     expect(cat.some((c) => c.name === 'Bridge' && c.cost === 4 && c.kind === 'Action')).toBe(true);
     expect(cat.some((c) => c.name === 'Witch' && c.kind === 'Action – Attack')).toBe(true);
-    expect(cat.every((c, i, a) => i === 0 || a[i - 1].cost <= c.cost)).toBe(true);
+
+    // Primary type groups in printed-frame order, each group contiguous…
+    const primary = (k: string) => k.split(' – ')[0];
+    const order = ['Action', 'Night', 'Treasure', 'Victory', 'Curse'];
+    const groups = cat.map((c) => primary(c.kind));
+    const firstSeen = [...new Set(groups)];
+    expect(firstSeen).toEqual(order.filter((g) => firstSeen.includes(g)));
+    expect(groups.every((g, i) => i === 0 || g === groups[i - 1] || !groups.slice(0, i - 1).includes(g)))
+      .toBe(true);
+
+    // …and inside a group the costs only ever climb.
+    expect(cat.every((c, i, a) => i === 0 || primary(a[i - 1].kind) !== primary(c.kind) || a[i - 1].cost <= c.cost))
+      .toBe(true);
+
+    // Actions lead, so the cheapest Action is the very first entry.
+    const actions = cat.filter((c) => primary(c.kind) === 'Action');
+    expect(cat[0]).toBe(actions[0]);
+    expect(actions[0].cost).toBeLessThanOrEqual(actions[actions.length - 1].cost);
   });
 
   it('a hand-picked ten round-trips through pickKingdom', () => {
